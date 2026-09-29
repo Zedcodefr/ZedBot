@@ -1,0 +1,22 @@
+{
+  "name": "@zedboard/soundbox",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=.env src/index.ts",
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "deploy": "node --env-file-if-exists=.env src/deploy-commands.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@discordjs/voice": "catalog:",
+    "@zedboard/commands": "workspace:*",
+    "@zedboard/core": "workspace:*",
+    "discord.js": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

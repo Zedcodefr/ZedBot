@@ -1,0 +1,22 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Versions partagées par tous les bots et packages (référencées via "catalog:")
+catalog:
+  "@biomejs/biome": ^2.5.14
+  "@discordjs/voice": ^0.19.2
+  "@types/node": ^26.6.3
+  discord.js: ^14.27.0
+  turbo: ^2.11.5
+  typescript: ^7.0.2
+  zod: ^4.6.5
+
+minimumReleaseAgeExclude:
+  - '@turbo/darwin-64@2.11.5'
+  - '@turbo/darwin-arm64@2.11.5'
+  - '@turbo/linux-64@2.11.5'
+  - '@turbo/linux-arm64@2.11.5'
+  - '@turbo/windows-64@2.11.5'
+  - '@turbo/windows-arm64@2.11.5'
+  - turbo@2.11.5

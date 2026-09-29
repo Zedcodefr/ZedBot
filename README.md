@@ -1,0 +1,392 @@
+# ZedBoard
+
+Monorepo pour héberger plusieurs bots Discord qui partagent un même socle.
+
+- **Node 26**, qui exécute TypeScript directement : pas d'étape de build
+- **pnpm workspaces** + **Turborepo** pour orchestrer les bots
+- **discord.js 14**, **zod** (validation de l'env), **Biome** (lint + format)
+
+## Structure
+
+```
+apps/                 un dossier par bot
+  example-bot/        bot modèle (copié par `pnpm new-bot`)
+  soundbox/           sons déposés par les membres, joués au hasard en vocal (voir plus bas)
+packages/
+  core/               @zedboard/core : createBot, defineCommand, defineEvent,
+                      deployCommands, loadEnv, logger, config des serveurs,
+                      messages, fichiers, vocal
+  commands/           @zedboard/commands : commandes génériques (/config, /ping, /join, /leave, /play, /stop)
+scripts/new-bot.ts    création d'un nouveau bot
+scripts/docker-build.ts  build de l'image Docker d'un bot
+Dockerfile            image commune, paramétrée par le nom du bot
+```
+
+Chaque bot a son propre `.env`, ses commandes et ses événements, et tourne dans son propre processus.
+Les versions des dépendances communes sont centralisées dans `pnpm-workspace.yaml` (`catalog:`).
+
+## Installation d'un bot
+
+Les étapes ci-dessous utilisent `example-bot`. Pour un autre bot, remplace ce nom par le sien (voir `pnpm new-bot`).
+
+### 1. Prérequis
+
+- Node 26 (`nvm use` lit le `.nvmrc`) et pnpm
+- FFmpeg, pour jouer des sons (`brew install ffmpeg` sur macOS). Il est déjà inclus dans l'image Docker
+- Les dépendances du monorepo :
+
+```sh
+pnpm install
+```
+
+### 2. Créer l'application sur Discord
+
+Chaque bot correspond à une application distincte sur le [portail développeur Discord](https://discord.com/developers/applications).
+
+1. **New Application** : donne un nom au bot, accepte les conditions, puis valide.
+2. Onglet **General Information** : copie l'**Application ID**. C'est `DISCORD_CLIENT_ID`.
+3. Onglet **Bot** :
+   - clique sur **Reset Token** et copie le token. C'est `DISCORD_TOKEN`. Discord ne l'affiche qu'une fois : garde-le secret et ne le commite jamais.
+   - dans **Privileged Gateway Intents**, active **Message Content Intent** : il est nécessaire pour les commandes par préfixe (`§ping`). Sans lui, le bot refuse de se connecter (`Used disallowed intents`). Active **Server Members Intent** seulement si un bot a besoin de la liste des membres, et ajoute l'intent correspondant dans son `createBot({ intents })`. Au-delà de 100 serveurs, Discord demande une vérification du bot pour utiliser ces intents.
+   - désactive **Public Bot** si tu es la seule personne à devoir pouvoir l'inviter.
+
+### 3. Inviter le bot sur un serveur
+
+1. Onglet **Installation** : dans **Installation Contexts**, garde **Guild Install**.
+2. Dans **Default Install Settings** (Guild Install) :
+   - **Scopes** : `bot` et `applications.commands`
+   - **Permissions** : celles dont le bot a besoin, par exemple `Send Messages` et `View Channels`
+3. Ouvre le **Install Link** proposé, choisis ton serveur et autorise.
+
+Tu dois avoir la permission **Gérer le serveur** sur ce serveur. L'onglet **OAuth2 → URL Generator** permet aussi de générer ce lien, avec les mêmes scopes.
+
+### 4. Configurer le `.env`
+
+```sh
+cp apps/example-bot/.env.example apps/example-bot/.env
+```
+
+| Variable | Valeur |
+|---|---|
+| `DISCORD_TOKEN` | token copié à l'étape 2 (onglet Bot) |
+| `DISCORD_CLIENT_ID` | Application ID (onglet General Information) |
+| `DISCORD_GUILD_ID` | optionnel : ID de ton serveur de test (voir ci-dessous) |
+| `LOG_LEVEL` | `debug`, `info`, `warn` ou `error` |
+| `DATA_DIR` | dossier de la base de données du bot, relatif au dossier du bot (par défaut `data`) |
+
+Pour récupérer l'ID d'un serveur : dans Discord, active **Paramètres utilisateur → Avancés → Mode développeur**. Fais ensuite un clic droit sur le serveur, puis **Copier l'identifiant du serveur**.
+
+Le `.env` est ignoré par git. Chaque bot a le sien.
+
+### 5. Déployer les slash commands
+
+```sh
+pnpm --filter @zedboard/example-bot deploy
+```
+
+- **Avec `DISCORD_GUILD_ID`** : les commandes n'apparaissent que sur ce serveur, et immédiatement. C'est l'option idéale pendant le développement.
+- **Sans `DISCORD_GUILD_ID`** : le déploiement est global, sur tous les serveurs où le bot est installé. La propagation peut prendre jusqu'à une heure.
+
+Relance `deploy` à chaque ajout, suppression ou modification de la définition d'une commande (nom, description, options). Ce n'est pas nécessaire quand seul le code de `execute` change. Chaque déploiement remplace l'ensemble des commandes existantes sur la cible.
+
+> Si tu passes du déploiement serveur au déploiement global, les commandes du serveur de test restent en place : elles apparaîtront en double. Pour les retirer, lance une fois `pnpm --filter @zedboard/example-bot deploy --clear` avec `DISCORD_GUILD_ID` encore défini, puis retire cette variable.
+
+### 6. Lancer le bot
+
+```sh
+pnpm --filter @zedboard/example-bot dev     # développement : redémarre à chaque modification
+pnpm --filter @zedboard/example-bot start   # production
+```
+
+Le log `Connecté en tant que <nom>#0000` confirme la connexion. Tape ensuite `/ping` sur le serveur.
+
+### Dépannage
+
+| Symptôme | Cause probable |
+|---|---|
+| `Variables d’environnement invalides` | `.env` absent ou incomplet dans le dossier du bot |
+| `TokenInvalid` | token erroné ou régénéré depuis : refais **Reset Token** |
+| `Used disallowed intents` | un intent privilégié est demandé dans le code mais pas activé dans l'onglet Bot |
+| La commande n'apparaît pas | `deploy` pas lancé, déploiement global encore en propagation, ou scope `applications.commands` manquant à l'invitation |
+| `Missing Access` au deploy | le bot n'est pas sur le serveur `DISCORD_GUILD_ID`, ou l'ID est faux |
+
+## Commandes
+
+| Commande | Rôle |
+|---|---|
+| `pnpm dev` | lance tous les bots en mode watch |
+| `pnpm start` | lance tous les bots |
+| `pnpm deploy` | déploie les slash commands de tous les bots |
+| `pnpm typecheck` | vérifie les types de tout le monorepo |
+| `pnpm lint` / `pnpm format` | Biome |
+| `pnpm new-bot <nom>` | crée `apps/<nom>` à partir du bot modèle |
+| `pnpm docker:build <nom>` | construit l'image Docker d'un bot (voir [Docker](#docker)) |
+
+Pour cibler un seul bot : `pnpm --filter @zedboard/<nom> <script>`.
+
+## Docker
+
+Un seul `Dockerfile` à la racine sert pour tous les bots : le nom du bot est passé en argument de build.
+
+```sh
+pnpm docker:build example-bot                            # → zedboard/example-bot:latest
+pnpm docker:build example-bot --tag registre/bot:1.2.0   # nom d'image personnalisé
+pnpm docker:build example-bot --platform linux/amd64     # pour un serveur x86 depuis un Mac Apple Silicon
+pnpm docker:build example-bot --tag registre/bot:1.2.0 --push
+pnpm docker:build example-bot --no-ffmpeg                # sans FFmpeg, pour un bot qui ne joue pas de son
+```
+
+L'image contient le bot, les packages internes dont il dépend, ses dépendances de production uniquement, et un FFmpeg statique pour `playSound` (environ 590 Mo, ou 420 Mo avec `--no-ffmpeg`). Elle tourne avec un utilisateur non-root. Les autres bots et les outils de dev (TypeScript, Turbo, Biome) n'y sont pas.
+
+Lancement :
+
+```sh
+# Déployer les slash commands
+docker run --rm --env-file apps/example-bot/.env zedboard/example-bot node src/deploy-commands.ts
+
+# Lancer le bot
+docker run -d --name example-bot --restart unless-stopped \
+  --env-file apps/example-bot/.env \
+  -v example-bot-data:/data \
+  zedboard/example-bot
+```
+
+- **Variables d'environnement :** elles ne sont pas copiées dans l'image (le `.env` est exclu). Passe-les au lancement avec `--env-file` ou `-e`.
+- **Données :** la base SQLite est dans `/data` (`DATA_DIR=/data` dans l'image). Monte un volume dessus, sinon la configuration des serveurs est perdue à chaque recréation du conteneur.
+- **Arrêt :** `docker stop` envoie SIGTERM, et le bot se déconnecte proprement (salons vocaux, base de données).
+- **Pourquoi pas `pnpm deploy` :** les packages internes sont en TypeScript, et Node refuse d'exécuter du TypeScript placé dans `node_modules`. L'image garde donc la structure du monorepo (`/app/packages/...`) et n'installe que ce dont le bot a besoin.
+
+## Ajouter une commande
+
+Chaque bot liste ses commandes dans `apps/<bot>/src/commands/index.ts`. Ce fichier mélange les commandes partagées et celles propres au bot :
+
+```ts
+import { ping, voiceCommands } from '@zedboard/commands';
+import maCommande from './ma-commande.ts';
+
+export const commands = [ping, ...voiceCommands, maCommande];
+```
+
+- **Commande propre à un bot** : crée `apps/<bot>/src/commands/ma-commande.ts` avec `defineCommand({ ... })`, puis ajoute-la au tableau.
+- **Commande réutilisable par plusieurs bots** : crée-la dans `packages/commands/src/` et exporte-la depuis `packages/commands/src/index.ts`. Chaque bot qui en veut l'importe depuis `@zedboard/commands`.
+
+Lance ensuite `deploy` pour chaque bot concerné.
+
+### Slash command et préfixe
+
+Une commande peut être lancée de deux façons : en slash command (`/ping`) avec `execute`, et avec le préfixe du serveur (`§ping`) avec `executeMessage`. Sans `executeMessage`, elle n'existe qu'en slash.
+
+```ts
+export default defineCommand({
+  data: new SlashCommandBuilder().setName('ping').setDescription('Répond pong'),
+  aliases: ['p'], // §p fonctionne aussi
+  async execute(interaction) {
+    await interaction.reply('Pong !');
+  },
+  async executeMessage(message, args) {
+    // args : les mots après le nom, ex. §ping a b → ['a', 'b']
+    await message.reply('Pong !');
+  },
+});
+```
+
+- Le nom et les alias ne tiennent pas compte des majuscules. Les messages d'autres bots sont ignorés.
+- Une `UserError` levée dans `executeMessage` est envoyée en réponse au message.
+- Les permissions de slash command (`setDefaultMemberPermissions`) ne s'appliquent pas au préfixe : vérifie-les dans `executeMessage` (voir `/config`).
+- Le préfixe nécessite les intents `GuildMessages` et `MessageContent`. S'ils manquent, un avertissement s'affiche au démarrage.
+
+Même principe pour les événements (`defineEvent`, dossier `src/events/`).
+
+## Configuration d'un serveur
+
+Chaque bot a sa propre base SQLite (`<DATA_DIR>/bot.sqlite`, ignorée par git), qui stocke la configuration de chaque serveur. Elle utilise `node:sqlite`, intégré à Node : aucune dépendance.
+
+### `/config` : salon du bot et préfixe
+
+1. Sur le serveur, une personne ayant la permission **Gérer le serveur** lance `/config` (ou `§config`). La slash command est masquée pour les autres membres, et la version préfixe vérifie la permission.
+2. Le bot lui envoie un **message privé** avec la config actuelle et un menu qui reste ouvert :
+   - **menu des salons** (paginé par 24 : les salons textuels où le bot peut écrire et qu'elle peut voir) : choisit le salon des commandes. Le bot y poste une confirmation. La première option, **Tous les salons**, retire la restriction ;
+   - **Changer : Préfixe** : ouvre une fenêtre de saisie (1 à 5 caractères, sans espace, ne commençant pas par `/`). Le préfixe par défaut est `§` ;
+   - **Terminer** : ferme le menu et affiche le résumé.
+3. Chaque changement est enregistré immédiatement.
+
+Ensuite, toute commande (slash ou préfixe) lancée hors du salon du bot est refusée, avec un message qui indique le bon salon. Les exceptions :
+- les fils du salon du bot sont acceptés ;
+- `/config` fonctionne partout, pour pouvoir changer de salon ;
+- si le salon configuré est supprimé, la restriction est ignorée, pour ne pas bloquer toutes les commandes.
+
+Le menu expire après 5 minutes d'inactivité. Relancer `/config` remplace la session en cours. Les droits de la personne sont revérifiés à chaque action. Si elle a désactivé les MP du serveur, le bot le lui indique. En MP, les commandes par préfixe utilisent toujours `§`.
+
+### Ajouter des réglages à `/config`
+
+Un bot peut ajouter ses propres réglages au menu, avec `createConfigCommand` :
+
+- **réglage salon** (`kind: 'channel'`) : un menu déroulant de plus, dont la valeur est stockée dans une clé de `GuildConfig` ;
+- **réglage texte** (`kind: 'text'`) : un bouton qui ouvre une fenêtre de saisie. `set` valide la saisie (lever une `UserError` pour la refuser), l'enregistre et renvoie la confirmation.
+
+```ts
+import { createConfigCommand, defaultConfigSettings, type TextSetting } from '@zedboard/commands';
+import { UserError } from '@zedboard/core';
+
+declare module '@zedboard/core' {
+  interface GuildConfig {
+    welcomeChannelId?: string;
+    greeting?: string;
+  }
+}
+
+const greeting: TextSetting = {
+  kind: 'text',
+  id: 'greeting',
+  label: 'Message de bienvenue',
+  hint: '100 caractères au plus',
+  maxLength: 100,
+  get: (guild, ctx) => ctx.config.get(guild.id).greeting ?? 'Bienvenue !',
+  set(value, guild, ctx) {
+    if (value.includes('@everyone')) throw new UserError('Pas de @everyone.');
+    ctx.config.update(guild.id, { greeting: value });
+    return `Message de bienvenue : ${value}`;
+  },
+};
+
+export const config = createConfigCommand([
+  ...defaultConfigSettings, // salon des commandes et préfixe
+  { kind: 'channel', key: 'welcomeChannelId', label: 'Salon de bienvenue', noneLabel: 'aucun' },
+  greeting,
+]);
+```
+
+Un message Discord a 5 lignes de composants au plus : chaque réglage salon en prend une, les boutons se partagent le reste (5 par ligne). `createConfigCommand` lève une erreur au démarrage s'il y a trop de réglages. `onChange` (réglage salon) est appelé après chaque changement, par exemple pour poster un message dans le nouveau salon.
+
+### Dans le code
+
+- **Exempter une commande :** `defineCommand({ anyChannel: true, ... })` l'autorise hors du salon du bot.
+- **Lire le préfixe :** `ctx.config.getPrefix(guildId)` renvoie le préfixe du serveur, ou `DEFAULT_PREFIX` (`§`).
+- **Lire ou modifier la config :** `ctx.config.get(guildId)` et `ctx.config.update(guildId, { ... })`, dans une commande ou un événement.
+- **Ajouter ses propres clés :** un bot peut les déclarer ainsi :
+
+```ts
+declare module '@zedboard/core' {
+  interface GuildConfig {
+    welcomeChannelId?: string;
+  }
+}
+```
+
+## Fichiers
+
+Fonctions pour récupérer un fichier envoyé par un utilisateur :
+
+| Fonction | Rôle |
+|---|---|
+| `downloadAttachment(attachment, options?)` | télécharge une pièce jointe en mémoire (`{ name, contentType, size, data: Buffer }`) |
+| `saveAttachment(attachment, dossier, options?)` | télécharge et enregistre sur disque, renvoie le chemin du fichier |
+| `downloadUserAttachment(interaction, option, options?)` | télécharge le fichier passé dans une option de commande, si l'utilisateur a le droit d'envoyer des fichiers dans le salon (utilise `downloadAttachment`) |
+
+Options :
+
+| Option | Rôle | Défaut |
+|---|---|---|
+| `maxBytes` | taille maximale, vérifiée avant et pendant le téléchargement | 25 Mo |
+| `contentTypes` | types MIME acceptés ; `'image/'` accepte toute la famille | tous |
+| `extensions` | extensions acceptées, sans le point | toutes |
+| `timeoutMs` | délai maximal du téléchargement | 30 000 |
+| `permission` | permission exigée (`downloadUserAttachment` uniquement) | `AttachFiles` |
+
+```ts
+export default defineCommand({
+  data: new SlashCommandBuilder()
+    .setName('import')
+    .setDescription('Importe une image')
+    .addAttachmentOption((o) => o.setName('fichier').setDescription('Image').setRequired(true)),
+  async execute(interaction) {
+    await interaction.deferReply();
+    const file = await downloadUserAttachment(interaction, 'fichier', {
+      contentTypes: ['image/'],
+      maxBytes: 8 * 1024 * 1024,
+    });
+    await interaction.editReply(`${file.name} reçu (${file.size} octets).`);
+  },
+});
+```
+
+Un fichier refusé (droits, taille, type, extension) lève une `UserError` : l'utilisateur voit la raison. `saveAttachment` nettoie le nom du fichier et le préfixe par l'ID de la pièce jointe, pour éviter les collisions et les chemins malveillants.
+
+## Messages
+
+`@zedboard/core` fournit une méthode générique pour envoyer un message, depuis une commande comme depuis un événement :
+
+| Fonction | Rôle |
+|---|---|
+| `sendMessage(target, message)` | envoie dans un salon (texte, fil, vocal, MP) ou en privé à un `User`/`GuildMember` |
+| `sendMessageToChannel(client, channelId, message)` | idem, à partir de l'ID d'un salon |
+| `splitMessage(text, max?)` | découpe un texte en morceaux de 2000 caractères au plus |
+
+`message` est soit un texte, soit un objet `MessageCreateOptions` de discord.js (embeds, fichiers, composants…). Les deux fonctions d'envoi renvoient la liste des messages envoyés.
+
+```ts
+if (interaction.channel?.isSendable()) await sendMessage(interaction.channel, 'Bonjour !');
+await sendMessage(member, { content: 'Bienvenue', embeds: [embed] });
+await sendMessageToChannel(client, '123456789012345678', longTexte);
+```
+
+- **Découpage automatique :** un texte de plus de 2000 caractères est envoyé en plusieurs messages, coupés de préférence sur un saut de ligne. Les embeds, fichiers et composants sont joints au dernier message.
+- **Mentions sûres par défaut :** seuls les utilisateurs mentionnés sont notifiés, jamais `@everyone`, `@here` ni un rôle. Pour autoriser plus, passe `allowedMentions` dans l'objet.
+- **Permissions vérifiées :** si le bot ne peut pas écrire dans le salon, ou si le salon n'existe pas, une `UserError` est levée avec un message clair.
+
+## Vocal
+
+`@zedboard/core` fournit des fonctions pour gérer la connexion d'un bot aux salons vocaux :
+
+| Fonction | Rôle |
+|---|---|
+| `joinVoice(channel, options?)` | connecte le bot à un salon vocal donné et attend que la connexion soit prête. Réutilise la connexion existante, ou déplace le bot s'il est dans un autre salon du serveur |
+| `joinMemberVoice(interaction, options?)` | connecte le bot au salon vocal de l'utilisateur qui a déclenché la commande (utilise `joinVoice`) |
+| `leaveVoice(guild)` | déconnecte le bot du salon vocal de ce serveur |
+| `getBotVoiceConnection(guild)` | connexion vocale actuelle du bot sur ce serveur, s'il en a une |
+| `playSound(connection, source, options?)` | joue un son dans le salon. Se résout à la fin de la lecture avec `'finished'`, ou `'stopped'` si le son a été interrompu |
+| `stopSound(connection)` | arrête le son en cours |
+
+Options : `selfDeaf` (par défaut `true`), `selfMute` (par défaut `false`), `timeoutMs` (par défaut 15 000).
+
+- `joinMemberVoice` nécessite l'intent `GatewayIntentBits.GuildVoiceStates` dans `createBot({ intents })`. Ce n'est pas un intent privilégié : rien à activer sur le portail.
+- Le bot a besoin des permissions **Voir le salon** et **Se connecter** sur le salon vocal.
+- Les erreurs prévues (utilisateur hors vocal, permission manquante…) sont levées en `UserError` : leur message est affiché tel quel à l'utilisateur. Tu peux lever toi-même des `UserError` dans tes commandes.
+- Appelle `interaction.deferReply()` avant de te connecter : la connexion peut dépasser les 3 secondes dont une commande dispose pour répondre.
+
+### Jouer un son
+
+```ts
+const connection = await joinMemberVoice(interaction);
+await playSound(connection, 'sons/bienvenue.mp3');             // fichier local
+await playSound(connection, 'https://exemple.com/son.ogg');    // URL
+const file = await downloadUserAttachment(interaction, 'fichier', { contentTypes: ['audio/'] });
+await playSound(connection, file.data, { volume: 0.5 });       // Buffer (fichier envoyé par un utilisateur)
+```
+
+- **Formats :** tous ceux que lit FFmpeg (mp3, wav, ogg, flac, m4a, aac, vidéos dont seule la piste audio est gardée…). FFmpeg les convertit directement en Opus, le format de Discord, donc aucun encodeur Opus natif n'est nécessaire.
+- **Source :** un chemin de fichier, une URL http(s), un `Buffer` ou un flux `Readable`.
+- **Options :** `volume` (de 0 à 2, 1 par défaut) et `ffmpegPath` (par défaut `$FFMPEG_PATH`, sinon `ffmpeg` dans le PATH).
+- **Un son à la fois par serveur :** un nouveau `playSound` remplace le son en cours, et la promesse du précédent se résout avec `'stopped'`. Quitter le salon arrête aussi le son.
+- **Erreurs :** un fichier illisible, une URL invalide ou un FFmpeg absent rejettent la promesse avec un message explicite.
+- **Sécurité :** FFmpeg ne peut lire que le protocole attendu (`file` pour un chemin, `http(s)` pour une URL). Évite de passer un chemin ou une URL saisis par un utilisateur : pour une URL, le bot irait chercher n'importe quelle adresse, y compris sur ton réseau local. Préfère télécharger le fichier (`downloadUserAttachment`) et passer le `Buffer`.
+
+### Commandes
+
+`@zedboard/commands` fournit `/join`, `/leave`, `/play` et `/stop`, regroupées dans l'export `voiceCommands` :
+- `/play fichier:<pièce jointe>` (ou `§play` avec un fichier joint au message) : rejoint ton salon vocal et joue le fichier. Les fichiers audio et vidéo sont acceptés, jusqu'à 25 Mo ;
+- `/stop` : arrête le son en cours.
+
+## Bot `soundbox` : sons aléatoires
+
+`apps/soundbox` récupère les sons déposés par les membres dans un salon, puis les joue au hasard dans un salon vocal.
+
+1. **Configuration** (`/config`, en MP) : choisir le **Salon des sons**, et l'**Intervalle moyen** entre deux sons (`30s`, `5m`, `2m30s`, `1h30`… ; un nombre seul compte en minutes ; de 10 s à 24 h, 5 min par défaut).
+2. **Dépôt** : tout fichier audio ou vidéo (25 Mo au plus) posté dans ce salon est téléchargé et ajouté à la bibliothèque. Le bot réagit 🔊 pour confirmer, ou répond avec la raison du refus. Au démarrage, et quand le salon est choisi, les 1 000 derniers messages du salon sont relus pour importer les sons postés en son absence.
+3. **`/random start`** (ou `§random`) : le bot rejoint ton salon vocal et joue un son au hasard, puis attend un délai aléatoire avant le suivant, et ainsi de suite. Le délai suit une loi exponentielle de moyenne l'intervalle configuré (au moins 3 s, au plus 5 fois la moyenne), donc impossible à prévoir. Le même son n'est pas joué deux fois de suite. Un changement d'intervalle s'applique dès le son suivant.
+4. **Arrêt** : `/random stop` arrête les sons aléatoires (le bot reste connecté), `/stop` coupe seulement le son en cours, `/leave` déconnecte le bot. Il se déconnecte aussi tout seul quand il n'y a plus personne dans le salon vocal.
+5. **`/sounds [page]`** (ou `§sounds 2`) : liste les sons, 10 par page, un message par son (numéro, nom, auteur, date, lien vers le message d'origine) avec une réaction ❌. **Réagir ❌** supprime le son (fichier compris). Seuls l'auteur du son et les membres ayant **Gérer les messages** le peuvent ; pour les autres, la réaction est retirée. Réagir ❌ sur le message d'origine dans le salon des sons fonctionne aussi. Les réactions fonctionnent même sur des listes postées avant un redémarrage.
+
+Données : `<DATA_DIR>/sounds.sqlite` (métadonnées) et `<DATA_DIR>/sounds/<id du serveur>/` (fichiers). Un son supprimé reste noté dans la base, pour ne pas être réimporté depuis l'historique du salon.
+
+Permissions à donner au bot à l'invitation : **Voir les salons**, **Envoyer des messages**, **Lire l'historique des messages**, **Ajouter des réactions**, **Se connecter**, **Parler**. **Gérer les messages** est facultatif : il permet de retirer la réaction ❌ d'une personne qui n'a pas le droit de supprimer. L'intent **Message Content** doit être activé sur le portail (pour lire les pièces jointes).

@@ -82,7 +82,7 @@ Dockerfile           image commune paramétrée par --build-arg BOT=<nom>
 
 - **Node refuse le TypeScript dans `node_modules`** : ne pas utiliser `pnpm deploy` (il y copierait les packages internes). Le Dockerfile garde donc la structure du monorepo et installe avec `--filter @zedboard/<bot>...`.
 - **Biome reformate le code** : relire le fichier avant de faire des remplacements par texte exact.
-- `git mv -k` ignore silencieusement les fichiers non suivis (le repo n'a encore aucun commit) : utiliser `mv`.
+- `git mv -k` ignore silencieusement les fichiers non suivis : utiliser `mv`.
 - discord.js 14.27 : les modales utilisent `LabelBuilder` + `addLabelComponents`. Les menus de salon natifs ne fonctionnent pas en MP (d'où le `StringSelectMenu` paginé par 25 dans `/config`).
 - Sur un `MessageComponentInteraction`, tester `i.componentType` ne rétrécit pas le type : utiliser `i.isStringSelectMenu()`.
 - `@discordjs/voice` : `resource.ended` n'est pas fiable pour distinguer une fin normale d'un arrêt. `sound.ts` marque donc explicitement les sons interrompus (WeakSet).
@@ -101,10 +101,11 @@ Dockerfile           image commune paramétrée par --build-arg BOT=<nom>
 
 Pas de framework de test. Les vérifications ont été faites par scripts `node --input-type=module -e` avec des objets factices (fausses interactions, faux messages, fausse connexion vocale qui compte les paquets audio) et des fichiers temporaires dans le scratchpad. Un framework (vitest ou `node:test`) reste à mettre en place.
 
-## État actuel (2026-09-28)
+## État actuel (2026-11-29)
 
 - Tout est vérifié (types, lint, tests factices, image Docker construite et lancée).
-- Le dépôt git est initialisé, **sans aucun commit**.
+- Dépôt git sur GitHub (`git@github.com:Zedcodefr/ZedBot.git`, branche `main`). Commits signés `zdavousse <zdavousse@gmail.com>`,
+  **sans ligne `Co-Authored-By: Claude`** (l'historique a été réécrit pour la retirer).
 - `soundbox` : **testé avec un vrai token** sur un serveur de test (config en MP, import, /random en vocal,
   /sounds, suppression ❌) : tout fonctionne. `example-bot` n'a toujours pas été lancé avec un vrai token.
 - Piège rencontré : `Used disallowed intents` tant que Message Content n'est pas enregistré (Save Changes).
@@ -131,7 +132,7 @@ Pas de framework de test. Les vérifications ont été faites par scripts `node 
 - Rôle « upload » configurable dans `/config` (aujourd'hui : permission Discord AttachFiles).
 - Option URL pour `/play` (attention au SSRF : aujourd'hui, pièce jointe uniquement).
 - Une commande locale d'exemple dans `apps/example-bot` (toutes ses commandes viennent de `@zedboard/commands`).
-- Framework de tests, et premier commit.
+- Framework de tests.
 - `/listen` : grammaire Vosk restreinte aux déclencheurs (`phrase_list`, meilleure détection mais faux positifs),
   autocomplétion du n° de son dans `/trigger add`.
 - `soundbox` : supprimer le son quand son message d'origine est supprimé (MessageDelete + Partials.Message),

@@ -18,6 +18,12 @@ interface Session {
 // Une session par connexion vocale : elle s'arrête d'elle-même quand le bot quitte le salon
 const sessions = new WeakMap<VoiceConnection, Session>();
 
+/** Nombre de membres (hors bots) dans le salon vocal de la connexion. */
+export function countListeners(connection: VoiceConnection, guild: Guild): number {
+  const channel = guild.channels.cache.get(connection.joinConfig.channelId ?? '');
+  return channel?.isVoiceBased() ? channel.members.filter((m) => !m.user.bot).size : 0;
+}
+
 /**
  * Délai avant le prochain son, en ms. Loi exponentielle : les sons arrivent au hasard,
  * sans rythme prévisible, avec `meanSeconds` d'écart en moyenne.
@@ -50,9 +56,7 @@ export function startRandomSounds(
     if (sessions.get(connection) !== session) return;
 
     // Plus personne dans le salon : inutile de continuer
-    const channel = guild.channels.cache.get(connection.joinConfig.channelId ?? '');
-    const listeners = channel?.isVoiceBased() ? channel.members.filter((m) => !m.user.bot).size : 0;
-    if (listeners === 0) {
+    if (countListeners(connection, guild) === 0) {
       ctx.logger.info(`Salon vocal vide sur ${guild.name} : déconnexion`);
       leaveVoice(guild); // détruit la connexion, ce qui arrête la session
       return;

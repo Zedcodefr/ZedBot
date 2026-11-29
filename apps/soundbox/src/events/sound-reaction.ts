@@ -1,6 +1,6 @@
 import { defineEvent } from '@zedboard/core';
 import { Events } from 'discord.js';
-import { canDeleteSound } from '../sounds/library.ts';
+import { canDelete } from '../sounds/library.ts';
 import { soundStore } from '../sounds/store.ts';
 
 export const DELETE_EMOJI = '❌';
@@ -29,7 +29,7 @@ export default defineEvent({
 
     const deleted: string[] = [];
     for (const sound of sounds) {
-      if (!(await canDeleteSound(sound, user.id, guild))) continue;
+      if (!(await canDelete(sound, user.id, guild))) continue;
       await store.remove(sound);
       deleted.push(`#${sound.id} ${sound.name}`);
       ctx.logger.info(`Son #${sound.id} (${sound.name}) supprimé sur ${guild.name} par ${user.id}`);

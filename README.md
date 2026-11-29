@@ -11,15 +11,17 @@ Monorepo pour héberger plusieurs bots Discord qui partagent un même socle.
 ```
 apps/                 un dossier par bot
   example-bot/        bot modèle (copié par `pnpm new-bot`)
-  soundbox/           sons déposés par les membres, joués au hasard en vocal (voir plus bas)
+  soundbox/           sons déposés par les membres, joués au hasard en vocal
+                      ou quand un mot-clé est prononcé (voir plus bas)
 packages/
   core/               @zedboard/core : createBot, defineCommand, defineEvent,
                       deployCommands, loadEnv, logger, config des serveurs,
-                      messages, fichiers, vocal
+                      messages, fichiers, vocal, reconnaissance vocale
   commands/           @zedboard/commands : commandes génériques (/config, /ping, /join, /leave, /play, /stop)
 scripts/new-bot.ts    création d'un nouveau bot
 scripts/docker-build.ts  build de l'image Docker d'un bot
 Dockerfile            image commune, paramétrée par le nom du bot
+docker/vosk/          serveur de reconnaissance vocale (Vosk), pour /listen de soundbox
 ```
 
 Chaque bot a son propre `.env`, ses commandes et ses événements, et tourne dans son propre processus.
@@ -347,7 +349,7 @@ await sendMessageToChannel(client, '123456789012345678', longTexte);
 | `playSound(connection, source, options?)` | joue un son dans le salon. Se résout à la fin de la lecture avec `'finished'`, ou `'stopped'` si le son a été interrompu |
 | `stopSound(connection)` | arrête le son en cours |
 
-Options : `selfDeaf` (par défaut `true`), `selfMute` (par défaut `false`), `timeoutMs` (par défaut 15 000).
+Options : `selfDeaf` (par défaut `true`), `selfMute` (par défaut `false`), `timeoutMs` (par défaut 15 000). Si le bot est déjà connecté, `selfDeaf` et `selfMute` gardent par défaut leur état actuel : un `/play` pendant une écoute ne remet pas le bot en sourdine.
 
 - `joinMemberVoice` nécessite l'intent `GatewayIntentBits.GuildVoiceStates` dans `createBot({ intents })`. Ce n'est pas un intent privilégié : rien à activer sur le portail.
 - Le bot a besoin des permissions **Voir le salon** et **Se connecter** sur le salon vocal.
@@ -371,13 +373,35 @@ await playSound(connection, file.data, { volume: 0.5 });       // Buffer (fichie
 - **Erreurs :** un fichier illisible, une URL invalide ou un FFmpeg absent rejettent la promesse avec un message explicite.
 - **Sécurité :** FFmpeg ne peut lire que le protocole attendu (`file` pour un chemin, `http(s)` pour une URL). Évite de passer un chemin ou une URL saisis par un utilisateur : pour une URL, le bot irait chercher n'importe quelle adresse, y compris sur ton réseau local. Préfère télécharger le fichier (`downloadUserAttachment`) et passer le `Buffer`.
 
+### Écouter et transcrire
+
+```ts
+const connection = await joinMemberVoice(interaction);
+startListening(connection, {
+  voskUrl: 'ws://vosk:2700',
+  onSpeech({ userId, text, final }) {
+    // final = false : hypothèse en cours (arrive en continu) ; true : phrase terminée
+    if (final) console.log(`${userId} : ${text}`);
+  },
+  onError: (error) => console.warn(error.message),
+  ignoreUser: (userId) => interaction.client.users.cache.get(userId)?.bot ?? false,
+});
+stopListening(connection); // ou isListening(connection)
+```
+
+- **Moteur :** un serveur [Vosk](https://alphacephei.com/vosk/) (voir [`docker/vosk`](#reconnaissance-vocale-vosk)). La reconnaissance est faite sur ta machine : aucun son ne part chez un tiers.
+- **Chaîne :** Discord envoie un flux Opus par personne qui parle ; il est décodé en PCM 16 kHz mono par `opusscript` (JavaScript/wasm, pas de module natif), puis envoyé à Vosk par WebSocket, une connexion par prise de parole. Les paroles simultanées ne se mélangent pas.
+- **Texte :** en minuscules et sans ponctuation. Les hypothèses (`final: false`) se complètent au fil de la phrase : un même mot y apparaît plusieurs fois.
+- **Sourdine :** le bot sort de sourdine pendant l'écoute (sinon Discord ne lui envoie rien), puis y retourne. L'écoute s'arrête quand le bot quitte le salon.
+- **Options :** `silenceMs` (silence qui termine une prise de parole, 800 ms par défaut). `onError` est appelé au plus une fois par minute (serveur Vosk injoignable…).
+
 ### Commandes
 
 `@zedboard/commands` fournit `/join`, `/leave`, `/play` et `/stop`, regroupées dans l'export `voiceCommands` :
 - `/play fichier:<pièce jointe>` (ou `§play` avec un fichier joint au message) : rejoint ton salon vocal et joue le fichier. Les fichiers audio et vidéo sont acceptés, jusqu'à 25 Mo ;
 - `/stop` : arrête le son en cours.
 
-## Bot `soundbox` : sons aléatoires
+## Bot `soundbox` : sons aléatoires et déclencheurs vocaux
 
 `apps/soundbox` récupère les sons déposés par les membres dans un salon, puis les joue au hasard dans un salon vocal.
 
@@ -387,6 +411,32 @@ await playSound(connection, file.data, { volume: 0.5 });       // Buffer (fichie
 4. **Arrêt** : `/random stop` arrête les sons aléatoires (le bot reste connecté), `/stop` coupe seulement le son en cours, `/leave` déconnecte le bot. Il se déconnecte aussi tout seul quand il n'y a plus personne dans le salon vocal.
 5. **`/sounds [page]`** (ou `§sounds 2`) : liste les sons, 10 par page, un message par son (numéro, nom, auteur, date, lien vers le message d'origine) avec une réaction ❌. **Réagir ❌** supprime le son (fichier compris). Seuls l'auteur du son et les membres ayant **Gérer les messages** le peuvent ; pour les autres, la réaction est retirée. Réagir ❌ sur le message d'origine dans le salon des sons fonctionne aussi. Les réactions fonctionnent même sur des listes postées avant un redémarrage.
 
-Données : `<DATA_DIR>/sounds.sqlite` (métadonnées) et `<DATA_DIR>/sounds/<id du serveur>/` (fichiers). Un son supprimé reste noté dans la base, pour ne pas être réimporté depuis l'historique du salon.
+6. **Déclencheurs vocaux** : le bot joue un son précis quand quelqu'un prononce un mot ou une phrase.
+   - `/trigger add phrase:<mot ou phrase> son:<n°>` (ou `§trigger add 3 bonjour tout le monde`) : associe la phrase au son n° (voir `/sounds`). Majuscules, accents et ponctuation sont ignorés, et la phrase doit être prononcée en mots entiers (« chat » ne réagit pas à « château »). 100 déclencheurs au plus par serveur.
+   - `/trigger list` (ou `§trigger`) : liste les déclencheurs. `/trigger remove phrase:<…>` : supprime (son auteur ou **Gérer les messages**). Supprimer un son supprime ses déclencheurs.
+   - `/listen start [transcription]` (ou `§listen start [transcription]`) : le bot rejoint ton salon vocal, transcrit en direct ce qui est dit et joue le son dès qu'un déclencheur est reconnu, sans attendre la fin de la phrase. Avec `transcription`, chaque phrase reconnue est aussi écrite dans le salon de la commande. Un même déclencheur est joué au plus une fois toutes les 3 s. Les autres bots sont ignorés. Compatible avec `/random`.
+   - `/listen stop` arrête l'écoute (le bot reste connecté). Le bot se déconnecte tout seul si le salon vocal est vide.
+   - Nécessite un serveur Vosk et la variable `VOSK_URL` (voir [Reconnaissance vocale](#reconnaissance-vocale-vosk)). Sans elle, `/listen` répond que la fonction n'est pas configurée.
+
+Données : `<DATA_DIR>/sounds.sqlite` (métadonnées et déclencheurs) et `<DATA_DIR>/sounds/<id du serveur>/` (fichiers). Un son supprimé reste noté dans la base, pour ne pas être réimporté depuis l'historique du salon.
 
 Permissions à donner au bot à l'invitation : **Voir les salons**, **Envoyer des messages**, **Lire l'historique des messages**, **Ajouter des réactions**, **Se connecter**, **Parler**. **Gérer les messages** est facultatif : il permet de retirer la réaction ❌ d'une personne qui n'a pas le droit de supprimer. L'intent **Message Content** doit être activé sur le portail (pour lire les pièces jointes).
+
+### Reconnaissance vocale (Vosk)
+
+`/listen` s'appuie sur un serveur [Vosk](https://alphacephei.com/vosk/) qui tourne dans son propre conteneur. L'image `docker/vosk` contient le petit modèle français (`vosk-model-small-fr-0.22`) : environ 150 Mo de RAM, peu de CPU, pas de GPU. La précision est moyenne : suffisante pour repérer des mots-clés, préférer des mots distincts et courants. Pour un modèle plus précis (bien plus lourd : plusieurs Go de RAM) : `--build-arg VOSK_MODEL=vosk-model-fr-0.22`.
+
+```sh
+docker build -t zedboard/vosk docker/vosk
+docker network create zedboard
+docker run -d --name vosk --restart unless-stopped --network zedboard zedboard/vosk
+
+# Le bot rejoint le même réseau et trouve Vosk par son nom
+docker run -d --name soundbox --restart unless-stopped --network zedboard \
+  --env-file apps/soundbox/.env -e DATA_DIR=/data -e VOSK_URL=ws://vosk:2700 \
+  -v soundbox-data:/data zedboard/soundbox
+```
+
+- **Ne publie pas le port 2700** (pas de `-p`) : le protocole de Vosk permet au client de charger un autre modèle, il doit rester sur le réseau Docker interne.
+- **En dev :** `docker run -d --name vosk -p 127.0.0.1:2700:2700 zedboard/vosk`, et `VOSK_URL=ws://127.0.0.1:2700` dans le `.env`.
+- Après l'ajout de `/listen` et `/trigger`, relancer le déploiement des commandes.

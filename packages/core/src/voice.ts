@@ -17,9 +17,12 @@ import {
 import { UserError } from './errors.ts';
 
 export interface JoinVoiceOptions {
-  /** Le bot se met en sourdine (n'entend pas le salon). Par défaut : true. */
+  /**
+   * Le bot se met en sourdine (n'entend pas le salon).
+   * Par défaut : l'état actuel si le bot est déjà connecté (ex. pendant une écoute), sinon true.
+   */
   selfDeaf?: boolean;
-  /** Le bot coupe son micro. Par défaut : false. */
+  /** Le bot coupe son micro. Par défaut : l'état actuel si le bot est déjà connecté, sinon false. */
   selfMute?: boolean;
   /** Délai maximal pour que la connexion soit prête, en ms. Par défaut : 15 000. */
   timeoutMs?: number;
@@ -41,14 +44,21 @@ const groupOf = (client: Client) => client.user?.id ?? 'default';
  */
 export async function joinVoice(
   channel: VoiceBasedChannel,
-  { selfDeaf = true, selfMute = false, timeoutMs = 15_000 }: JoinVoiceOptions = {},
+  options: JoinVoiceOptions = {},
 ): Promise<VoiceConnection> {
   const group = groupOf(channel.client);
   const existing = getVoiceConnection(channel.guild.id, group);
+  const { timeoutMs = 15_000 } = options;
+  const selfDeaf = options.selfDeaf ?? existing?.joinConfig.selfDeaf ?? true;
+  const selfMute = options.selfMute ?? existing?.joinConfig.selfMute ?? false;
+
   if (
     existing?.joinConfig.channelId === channel.id &&
     existing.state.status === VoiceConnectionStatus.Ready
   ) {
+    if (existing.joinConfig.selfDeaf !== selfDeaf || existing.joinConfig.selfMute !== selfMute) {
+      existing.rejoin({ channelId: channel.id, selfDeaf, selfMute });
+    }
     return existing;
   }
 

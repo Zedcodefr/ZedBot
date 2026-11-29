@@ -41,6 +41,8 @@ packages/core/       @zedboard/core : socle (tout ce qui est générique)
   attachment.ts      downloadAttachment / saveAttachment / downloadUserAttachment (perm AttachFiles)
   voice.ts           joinVoice / joinMemberVoice / leaveVoice / getBotVoiceConnection
   sound.ts           playSound / stopSound (FFmpeg → Ogg Opus, sans encodeur Opus natif)
+  speech.ts          startListening / stopListening : réception vocale par membre, décodage Opus
+                     (opusscript, 16 kHz mono) → serveur Vosk en WebSocket (une connexion par prise de parole)
   deploy.ts, logger.ts, errors.ts (UserError)
 packages/commands/   @zedboard/commands : commandes génériques réutilisables
                      config, ping, join, leave, play, stop (voiceCommands = join/leave/play/stop)
@@ -49,6 +51,9 @@ apps/example-bot/    bot modèle (copié par new-bot). src/commands/index.ts cho
 apps/soundbox/       sons déposés dans un salon → joués au hasard en vocal (/random, /sounds, ❌)
                      sounds/store.ts (SQLite sounds.sqlite + fichiers), library.ts (import, synchro
                      de l'historique), random-player.ts (session par VoiceConnection, délai exponentiel)
+                     listen/ : match.ts (normalisation, mots entiers), listener.ts (déclencheurs → son)
+                     /trigger add|remove|list (table triggers de sounds.sqlite), /listen start|stop
+docker/vosk/         image du serveur Vosk (alphacep/kaldi-vosk-server + vosk-model-small-fr-0.22)
 scripts/             new-bot.ts, docker-build.ts
 Dockerfile           image commune paramétrée par --build-arg BOT=<nom>
 ```
@@ -84,6 +89,13 @@ Dockerfile           image commune paramétrée par --build-arg BOT=<nom>
 - L'intent privilégié **Message Content** doit être activé sur le portail, sinon le bot ne se connecte pas (`Used disallowed intents`). Il est requis pour le préfixe.
 - Le paquet Debian `ffmpeg` fait gonfler l'image à 1 Go : on utilise `mwader/static-ffmpeg` (FFMPEG_VERSION dans le Dockerfile).
 - DAVE (chiffrement vocal E2EE, obligatoire côté Discord) : fourni par `@snazzah/davey`, déjà dépendance de `@discordjs/voice`.
+  Il déchiffre aussi l'audio reçu (receiver).
+- Reconnaissance vocale : le paquet npm `vosk` dépend de `ffi-napi` (cassé sur Node récent) et `vosk-koffi`
+  télécharge des binaires au postinstall (bloqué par npm 12 / pnpm). D'où le serveur Vosk dans un conteneur à part.
+- Serveur Vosk : le message de fin doit être exactement `{"eof" : 1}` (avec les espaces), sinon il est pris pour de l'audio.
+  Ne pas publier son port : le client peut y demander le chargement d'un autre modèle.
+- Un bot en sourdine (`selfDeaf`, défaut de `joinVoice`) ne reçoit aucun audio : `startListening` le sort de sourdine,
+  et `joinVoice` garde désormais l'état actuel si le bot est déjà connecté.
 
 ## Tests
 
@@ -96,6 +108,21 @@ Pas de framework de test. Les vérifications ont été faites par scripts `node 
 - `soundbox` : **testé avec un vrai token** sur un serveur de test (config en MP, import, /random en vocal,
   /sounds, suppression ❌) : tout fonctionne. `example-bot` n'a toujours pas été lancé avec un vrai token.
 - Piège rencontré : `Used disallowed intents` tant que Message Content n'est pas enregistré (Save Changes).
+- **Serveur de prod (Debian, x86)** : Node 20 seulement et pas de FFmpeg, donc les bots y tournent en Docker.
+  `soundbox` y tourne depuis le 2026-09-30 (conteneur `soundbox`, volume `soundbox-data`, `--restart unless-stopped`,
+  donc relancé au boot par Docker) :
+  `docker run -d --name soundbox --restart unless-stopped --network zedboard --env-file apps/soundbox/.env -e DATA_DIR=/data -e VOSK_URL=ws://vosk:2700 -v soundbox-data:/data zedboard/soundbox`.
+  Depuis le 2026-11-28 : réseau Docker `zedboard` + conteneur `vosk` (`docker run -d --name vosk --restart unless-stopped
+  --network zedboard zedboard/vosk`, port non publié) pour /listen.
+  `-e DATA_DIR=/data` est obligatoire : le `DATA_DIR=data` du `.env` écraserait sinon celui de l'image (base hors du volume).
+  Mise à jour : `docker build --build-arg BOT=soundbox -t zedboard/soundbox .`, puis `docker rm -f soundbox` et relancer.
+  Commandes de `soundbox` déployées **globalement** (`docker exec soundbox node src/deploy-commands.ts`), plus sur Zedcode.
+- Piège : le lien d'installation du portail n'avait que le scope `applications.commands` (sans `bot`), donc le bot
+  n'était pas ajouté au serveur. Il faut `bot` + `applications.commands`.
+- **/listen et /trigger (2026-11-28)** : testés avec une fausse connexion (paquets Opus encodés depuis une voix de
+  synthèse espeak-ng → vrai serveur Vosk → déclenchement unique malgré les hypothèses partielles), commandes par préfixe
+  testées avec de faux messages, image Docker testée (opusscript + Vosk joignable sur le réseau). **Pas encore testé en
+  vrai sur Discord** (DAVE en réception, qualité de reconnaissance avec de vraies voix). Déployé en prod le 2026-11-28.
 
 ## Idées proposées, pas encore faites
 
@@ -105,5 +132,7 @@ Pas de framework de test. Les vérifications ont été faites par scripts `node 
 - Option URL pour `/play` (attention au SSRF : aujourd'hui, pièce jointe uniquement).
 - Une commande locale d'exemple dans `apps/example-bot` (toutes ses commandes viennent de `@zedboard/commands`).
 - Framework de tests, et premier commit.
+- `/listen` : grammaire Vosk restreinte aux déclencheurs (`phrase_list`, meilleure détection mais faux positifs),
+  autocomplétion du n° de son dans `/trigger add`.
 - `soundbox` : supprimer le son quand son message d'origine est supprimé (MessageDelete + Partials.Message),
   réaction ▶️ pour jouer un son précis de la liste.

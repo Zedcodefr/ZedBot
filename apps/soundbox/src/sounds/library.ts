@@ -114,9 +114,9 @@ export function noSoundsMessage(guildId: string, ctx: BotContext) {
     : "Aucun son pour l'instant. Un admin doit d'abord choisir le salon des sons avec /config.";
 }
 
-/** L'utilisateur peut supprimer le son : c'est son auteur, ou il peut gérer les messages. */
-export async function canDeleteSound(sound: Sound, userId: string, guild: Guild) {
-  if (sound.authorId === userId) return true;
+/** L'utilisateur peut supprimer le son (ou le déclencheur) : c'est son auteur, ou il peut gérer les messages. */
+export async function canDelete(item: { authorId: string }, userId: string, guild: Guild) {
+  if (item.authorId === userId) return true;
   const member = await guild.members.fetch(userId).catch(() => null);
   return member?.permissions.has(PermissionFlagsBits.ManageMessages) ?? false;
 }

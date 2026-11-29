@@ -12,6 +12,7 @@
   "dependencies": {
     "@discordjs/voice": "catalog:",
     "discord.js": "catalog:",
+    "opusscript": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

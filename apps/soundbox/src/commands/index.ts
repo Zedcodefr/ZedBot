@@ -5,8 +5,10 @@ import {
   voiceCommands,
 } from '@zedboard/commands';
 import { intervalSetting, soundChannelSetting } from '../config.ts';
+import listen from './listen.ts';
 import random from './random.ts';
 import sounds from './sounds.ts';
+import trigger from './trigger.ts';
 
 const config = createConfigCommand([
   ...defaultConfigSettings,
@@ -15,4 +17,4 @@ const config = createConfigCommand([
 ]);
 
 // Commandes partagées (@zedboard/commands) + commandes propres à ce bot (fichiers de ce dossier)
-export const commands = [config, ping, ...voiceCommands, random, sounds];
+export const commands = [config, ping, ...voiceCommands, random, sounds, listen, trigger];

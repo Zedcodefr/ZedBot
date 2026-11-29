@@ -176,6 +176,9 @@ catalogs:
     discord.js:
       specifier: ^14.27.0
       version: 14.27.0
+    opusscript:
+      specifier: ^0.1.1
+      version: 0.1.1
     turbo:
       specifier: ^2.11.5
       version: 2.11.5
@@ -226,7 +229,7 @@ importers:
     dependencies:
       '@discordjs/voice':
         specifier: 'catalog:'
-        version: 0.19.2(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
+        version: 0.19.2(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(opusscript@0.1.1)
       '@zedboard/commands':
         specifier: workspace:*
         version: link:../../packages/commands
@@ -236,6 +239,9 @@ importers:
       discord.js:
         specifier: 'catalog:'
         version: 14.27.0
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.5
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -264,10 +270,13 @@ importers:
     dependencies:
       '@discordjs/voice':
         specifier: 'catalog:'
-        version: 0.19.2(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
+        version: 0.19.2(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(opusscript@0.1.1)
       discord.js:
         specifier: 'catalog:'
         version: 14.27.0
+      opusscript:
+        specifier: 'catalog:'
+        version: 0.1.1
       zod:
         specifier: 'catalog:'
         version: 4.6.5
@@ -671,6 +680,9 @@ packages:
   magic-bytes.js@1.13.1:
     resolution: {integrity: sha512-x5sn4UX2k5gCWlcfmoFwG4TPie8+dctESyqOBdhB5p6MsgWXdBKGmt9nXPObj/JI50TTL928lc5Yt1WntMn1bw==}
 
+  opusscript@0.1.1:
+    resolution: {integrity: sha512-mL0fZZOUnXdZ78woRXp18lApwpp0lF5tozJOD1Wut0dgrA9WuQTgSels/CSmFleaAZrJi/nci5KOVtbuxeWoQA==}
+
   prism-media@1.3.5:
     resolution: {integrity: sha512-IQdl0Q01m4LrkN1EGIE9lphov5Hy7WWlH6ulf5QdGePLlPas9p2mhgddTEHrlaXYjjFToM1/rWuwF37VF4taaA==}
     peerDependencies:
@@ -796,12 +808,12 @@ snapshots:
     dependencies:
       discord-api-types: 0.38.55
 
-  '@discordjs/voice@0.19.2(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)':
+  '@discordjs/voice@0.19.2(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(opusscript@0.1.1)':
     dependencies:
       '@snazzah/davey': 0.1.12(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
       '@types/ws': 8.18.1
       discord-api-types: 0.38.55
-      prism-media: 1.3.5
+      prism-media: 1.3.5(opusscript@0.1.1)
       tslib: 2.8.1
       ws: 8.22.0
     transitivePeerDependencies:
@@ -1050,7 +1062,11 @@ snapshots:
 
   magic-bytes.js@1.13.1: {}
 
-  prism-media@1.3.5: {}
+  opusscript@0.1.1: {}
+
+  prism-media@1.3.5(opusscript@0.1.1):
+    optionalDependencies:
+      opusscript: 0.1.1
 
   ts-mixer@6.0.4: {}
 

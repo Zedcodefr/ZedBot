@@ -21,6 +21,22 @@ export interface Sound {
 
 export type NewSound = Omit<Sound, 'id' | 'createdAt'>;
 
+/** Mot ou phrase qui, prononcé en vocal pendant /listen, joue un son. */
+export interface Trigger {
+  id: number;
+  guildId: string;
+  /** Texte tel que saisi. */
+  phrase: string;
+  /** Texte normalisé, comparé à la transcription (voir normalizeSpeech). */
+  key: string;
+  soundId: number;
+  soundName: string;
+  authorId: string;
+  createdAt: number;
+}
+
+export type NewTrigger = Omit<Trigger, 'id' | 'createdAt'>;
+
 export interface SoundStore {
   /** Dossier des fichiers d'un serveur. */
   directory(guildId: string): string;
@@ -38,8 +54,17 @@ export interface SoundStore {
   findByMessage(messageId: string): Sound[];
   /** Associe un message de la liste à un son, pour la suppression par réaction. */
   linkMessage(messageId: string, soundId: number): void;
-  /** Supprime le son et son fichier. */
+  /** Son actif du serveur, par son numéro. */
+  get(guildId: string, soundId: number): Sound | undefined;
+  /** Supprime le son, son fichier et ses déclencheurs. */
   remove(sound: Sound): Promise<void>;
+
+  addTrigger(trigger: NewTrigger): Trigger;
+  /** Déclencheurs du serveur, par ordre alphabétique. */
+  listTriggers(guildId: string): Trigger[];
+  countTriggers(guildId: string): number;
+  findTrigger(guildId: string, key: string): Trigger | undefined;
+  removeTrigger(id: number): void;
 }
 
 interface Row {
@@ -54,6 +79,28 @@ interface Row {
   size: number;
   created_at: number;
 }
+
+interface TriggerRow {
+  id: number;
+  guild_id: string;
+  phrase: string;
+  match_key: string;
+  sound_id: number;
+  sound_name: string;
+  author_id: string;
+  created_at: number;
+}
+
+const toTrigger = (row: TriggerRow): Trigger => ({
+  id: row.id,
+  guildId: row.guild_id,
+  phrase: row.phrase,
+  key: row.match_key,
+  soundId: row.sound_id,
+  soundName: row.sound_name,
+  authorId: row.author_id,
+  createdAt: row.created_at,
+});
 
 const toSound = (row: Row): Sound => ({
   id: row.id,
@@ -96,6 +143,16 @@ export function createSoundStore(dataDir: string): SoundStore {
       message_id TEXT PRIMARY KEY,
       sound_id   INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS triggers (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      guild_id   TEXT NOT NULL,
+      phrase     TEXT NOT NULL,
+      match_key  TEXT NOT NULL,
+      sound_id   INTEGER NOT NULL REFERENCES sounds (id),
+      author_id  TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE (guild_id, match_key)
+    );
   `);
 
   const active = 'deleted_at IS NULL';
@@ -118,7 +175,26 @@ export function createSoundStore(dataDir: string): SoundStore {
       )
     `),
     link: db.prepare('INSERT OR REPLACE INTO sound_messages (message_id, sound_id) VALUES (?, ?)'),
+    get: db.prepare(`SELECT * FROM sounds WHERE guild_id = ? AND id = ? AND ${active}`),
     remove: db.prepare('UPDATE sounds SET deleted_at = ? WHERE id = ?'),
+    removeSoundTriggers: db.prepare('DELETE FROM triggers WHERE sound_id = ?'),
+    insertTrigger: db.prepare(`
+      INSERT INTO triggers (guild_id, phrase, match_key, sound_id, author_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?) RETURNING *
+    `),
+    // Les déclencheurs d'un son supprimé sont effacés avec lui ; la jointure est une sécurité
+    listTriggers: db.prepare(`
+      SELECT t.*, s.name AS sound_name FROM triggers t
+      JOIN sounds s ON s.id = t.sound_id AND s.deleted_at IS NULL
+      WHERE t.guild_id = ? ORDER BY t.match_key
+    `),
+    countTriggers: db.prepare('SELECT COUNT(*) AS n FROM triggers WHERE guild_id = ?'),
+    findTrigger: db.prepare(`
+      SELECT t.*, s.name AS sound_name FROM triggers t
+      JOIN sounds s ON s.id = t.sound_id
+      WHERE t.guild_id = ? AND t.match_key = ?
+    `),
+    removeTrigger: db.prepare('DELETE FROM triggers WHERE id = ?'),
   };
 
   const directory = (guildId: string) => join(dataDir, 'sounds', guildId);
@@ -155,9 +231,35 @@ export function createSoundStore(dataDir: string): SoundStore {
     linkMessage(messageId, soundId) {
       stmt.link.run(messageId, soundId);
     },
+    get(guildId, soundId) {
+      const row = stmt.get.get(guildId, soundId) as Row | undefined;
+      return row && toSound(row);
+    },
     async remove(sound) {
       stmt.remove.run(Date.now(), sound.id);
+      stmt.removeSoundTriggers.run(sound.id);
       await rm(join(directory(sound.guildId), sound.file), { force: true });
+    },
+    addTrigger(trigger) {
+      const row = stmt.insertTrigger.get(
+        trigger.guildId,
+        trigger.phrase,
+        trigger.key,
+        trigger.soundId,
+        trigger.authorId,
+        Date.now(),
+      ) as unknown as Omit<TriggerRow, 'sound_name'>;
+      return toTrigger({ ...row, sound_name: trigger.soundName });
+    },
+    listTriggers: (guildId) =>
+      (stmt.listTriggers.all(guildId) as unknown as TriggerRow[]).map(toTrigger),
+    countTriggers: (guildId) => (stmt.countTriggers.get(guildId) as { n: number }).n,
+    findTrigger(guildId, key) {
+      const row = stmt.findTrigger.get(guildId, key) as TriggerRow | undefined;
+      return row && toTrigger(row);
+    },
+    removeTrigger(id) {
+      stmt.removeTrigger.run(id);
     },
   };
 }

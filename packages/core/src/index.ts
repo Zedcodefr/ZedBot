@@ -36,6 +36,13 @@ export {
   stopSound,
 } from './sound.ts';
 export {
+  isListening,
+  type ListenOptions,
+  type SpeechEvent,
+  startListening,
+  stopListening,
+} from './speech.ts';
+export {
   getBotVoiceConnection,
   type JoinVoiceOptions,
   joinMemberVoice,

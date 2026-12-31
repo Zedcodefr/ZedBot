@@ -12,6 +12,8 @@
     "deploy": "turbo run deploy",
     "typecheck": "turbo run typecheck",
     "lint": "biome check .",
+    "test": "turbo run test",
+    "qa": "pnpm lint && pnpm typecheck && pnpm test",
     "format": "biome check --write .",
     "new-bot": "node scripts/new-bot.ts",
     "docker:build": "node scripts/docker-build.ts"

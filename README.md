@@ -13,6 +13,7 @@ apps/                 un dossier par bot
   example-bot/        bot modèle (copié par `pnpm new-bot`)
   soundbox/           sons déposés par les membres, joués au hasard en vocal
                       ou quand un mot-clé est prononcé (voir plus bas)
+  imposteur/          jeu d'ambiance : un mot secret par joueur, un seul différent (voir plus bas)
 packages/
   core/               @zedboard/core : createBot, defineCommand, defineEvent,
                       deployCommands, loadEnv, logger, config des serveurs,
@@ -121,6 +122,8 @@ Le log `Connecté en tant que <nom>#0000` confirme la connexion. Tape ensuite `/
 | `pnpm deploy` | déploie les slash commands de tous les bots |
 | `pnpm typecheck` | vérifie les types de tout le monorepo |
 | `pnpm lint` / `pnpm format` | Biome |
+| `pnpm test` | lance les tests (`node --test`) des bots qui en ont |
+| `pnpm qa` | lint, types et tests, à lancer avant de conclure |
 | `pnpm new-bot <nom>` | crée `apps/<nom>` à partir du bot modèle |
 | `pnpm docker:build <nom>` | construit l'image Docker d'un bot (voir [Docker](#docker)) |
 
@@ -440,3 +443,65 @@ docker run -d --name soundbox --restart unless-stopped --network zedboard \
 - **Ne publie pas le port 2700** (pas de `-p`) : le protocole de Vosk permet au client de charger un autre modèle, il doit rester sur le réseau Docker interne.
 - **En dev :** `docker run -d --name vosk -p 127.0.0.1:2700:2700 zedboard/vosk`, et `VOSK_URL=ws://127.0.0.1:2700` dans le `.env`.
 - Après l'ajout de `/listen` et `/trigger`, relancer le déploiement des commandes.
+
+## Bot `imposteur` : jeu d'ambiance
+
+`apps/imposteur` anime une partie pour un groupe réuni en vocal. Tous les joueurs reçoivent le même mot, sauf un, l'imposteur, qui reçoit un mot proche (« plage » et « piscine ») sans être prévenu. Le bot distribue les mots et révèle la solution : les indices et le vote se font à l'oral, il ne les suit pas et ne désigne pas de gagnant. Il ne rejoint pas le salon vocal.
+
+### Déroulement
+
+1. **Créer** : `/imposteur themes:films, métiers, plats` poste le message de la partie dans le salon. De 1 à 10 thèmes libres, séparés par des virgules, 50 caractères au plus chacun. La personne qui lance la commande est l'hôte, inscrite d'office. Une seule partie à la fois par salon.
+2. **S'inscrire** : boutons **Rejoindre** et **Quitter**, de 3 à 20 joueurs. Seul l'hôte peut **Lancer** ou **Annuler**. Sans lancement, la partie expire au bout de 15 minutes.
+3. **Recevoir son mot** : au lancement, le bot tire un thème au hasard, demande deux mots proches à Claude et envoie son mot à chaque joueur en message privé. Le bouton **Voir mon mot** le réaffiche, visible par le joueur seul : il sert aussi de secours si les messages privés sont bloqués. Si la génération échoue, les inscriptions rouvrent et l'hôte peut relancer.
+4. **Jouer** : le message affiche le thème et l'ordre de passage. Faites 2 tours, un seul mot indice chacun, puis votez à l'oral.
+5. **Révéler** : dès qu'un joueur de la partie clique sur la réaction 👁️, le bot affiche l'imposteur et les deux mots. Une 👁️ posée avant le lancement ne compte pas : il faut la retirer, puis la remettre. Sans réaction, la révélation est automatique au bout de 2 heures.
+
+À savoir :
+- Les parties sont en mémoire : **un redémarrage du bot les perd**. Leurs boutons répondent alors que la partie est terminée ; il suffit d'en créer une autre.
+- Supprimer le message d'une partie l'abandonne, sans rien révéler, et libère le salon.
+- Les 50 dernières paires jouées sur le serveur sont transmises à l'IA pour qu'elle les évite. Cette liste est aussi perdue au redémarrage.
+- `/imposteur` n'existe qu'en slash command, sur un serveur. Le bot fournit aussi `/config` et `/ping`. Si un salon du bot est choisi dans `/config`, `/imposteur` n'y fonctionne que là (et dans ses fils).
+
+### Installation
+
+Le détail de chaque étape est dans [Installation d'un bot](#installation-dun-bot). FFmpeg n'est pas nécessaire.
+
+1. **Dépendances** : `pnpm install`.
+2. **Application Discord** : crées-en une propre à ce bot sur le [portail développeur](https://discord.com/developers/applications). Copie l'**Application ID** (onglet **General Information**) et le token (onglet **Bot**, **Reset Token**). Dans l'onglet **Bot**, active **Message Content Intent**, puis **Save Changes**. C'est le seul intent privilégié requis.
+3. **Invitation** (onglet **Installation**, Guild Install), puis ouvre le lien d'installation :
+   - scopes : `bot` **et** `applications.commands` ;
+   - permissions : voir le tableau ci-dessous.
+4. **Clé Anthropic** : crée une clé d'API sur la [console Claude](https://platform.claude.com/settings/keys). Le compte doit avoir du crédit : chaque lancement de partie appelle le modèle `claude-haiku-5-5`. Les thèmes saisis et les mots déjà joués sont envoyés à l'API, pas les noms des joueurs.
+5. **Configuration** : `cp apps/imposteur/.env.example apps/imposteur/.env`, puis remplis `DISCORD_TOKEN`, `DISCORD_CLIENT_ID` et `ANTHROPIC_API_KEY`, tous obligatoires, y compris pour `deploy`. `DISCORD_GUILD_ID` est conseillé pour un serveur de test. Ce fichier contient des secrets : il est ignoré par git, ne le commite pas.
+6. **Commandes et lancement** :
+
+```sh
+pnpm --filter @zedboard/imposteur deploy   # déclare les slash commands auprès de Discord
+pnpm --filter @zedboard/imposteur start    # ou dev, pour redémarrer à chaque modification
+```
+
+| Permission | Utilité |
+|---|---|
+| **Voir les salons** (`View Channels`) | accéder au salon de la partie |
+| **Envoyer des messages** (`Send Messages`) | poster le message de la partie |
+| **Envoyer des messages dans les fils** (`Send Messages in Threads`) | jouer dans un fil |
+| **Ajouter des réactions** (`Add Reactions`) | poser la réaction 👁️. Sans elle, la partie continue et un joueur l'ajoute lui-même |
+| **Voir les anciens messages** (`Read Message History`) | réagir au message de la partie |
+
+« Intégrer des liens » (`Embed Links`) est inutile : les messages sont en texte.
+
+### Docker
+
+```sh
+pnpm docker:build imposteur --no-ffmpeg
+
+# Déployer les slash commands
+docker run --rm --env-file apps/imposteur/.env zedboard/imposteur node src/deploy-commands.ts
+
+# Lancer le bot
+docker run -d --name imposteur --restart unless-stopped \
+  --env-file apps/imposteur/.env -e DATA_DIR=/data \
+  -v imposteur-data:/data zedboard/imposteur
+```
+
+`-e DATA_DIR=/data` est nécessaire si le `.env` vient de `.env.example` : son `DATA_DIR=data` placerait sinon la base hors du volume. Le volume ne garde que la configuration des serveurs (`/config`), pas les parties.

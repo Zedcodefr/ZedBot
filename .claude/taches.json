@@ -1,0 +1,9 @@
+{
+  "contexte": "CLAUDE.md",
+  "fonctionnel": "docs/fonctionnel.md",
+  "architecture": "docs/architecture.md",
+  "decisions": "docs/decisions.md",
+  "taches": "docs/taches",
+  "revues": "docs/revues",
+  "qa": "pnpm qa"
+}

@@ -4,6 +4,7 @@ packages:
 
 # Versions partagées par tous les bots et packages (référencées via "catalog:")
 catalog:
+  "@anthropic-ai/sdk": ^1.25.0
   "@biomejs/biome": ^2.5.14
   "@discordjs/voice": ^0.19.2
   "@types/node": ^26.6.3

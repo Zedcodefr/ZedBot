@@ -9,3 +9,7 @@
 .DS_Store
 Dockerfile
 .dockerignore
+# Inutile à l’exécution des bots
+.claude
+.idea
+docs

@@ -19,12 +19,14 @@ pnpm install
 pnpm typecheck          # tsc (TypeScript 7) sur tous les packages, via turbo
 pnpm lint               # biome check
 pnpm format             # biome check --write : À LANCER après chaque modif
+pnpm test               # node --test des packages qui ont un script `test` (aujourd'hui : imposteur), via turbo
+pnpm qa                 # lint + typecheck + test
 pnpm --filter @zedboard/<bot> dev | start | deploy
 pnpm new-bot <nom>      # copie apps/example-bot → apps/<nom>
 pnpm docker:build <bot> [--tag] [--platform linux/amd64] [--push] [--no-ffmpeg]
 ```
 
-Toujours vérifier avec `pnpm format && pnpm lint && pnpm typecheck` avant de conclure.
+Toujours vérifier avec `pnpm format && pnpm qa` avant de conclure.
 
 ## Architecture
 
@@ -53,6 +55,13 @@ apps/soundbox/       sons déposés dans un salon → joués au hasard en vocal 
                      de l'historique), random-player.ts (session par VoiceConnection, délai exponentiel)
                      listen/ : match.ts (normalisation, mots entiers), listener.ts (déclencheurs → son)
                      /trigger add|remove|list (table triggers de sounds.sqlite), /listen start|stop
+apps/imposteur/      jeu d'ambiance : même mot pour tous sauf l'imposteur (/imposteur, boutons, MP, révélation 👁️)
+                     controller.ts (relie le moteur à Discord), game/ (règles et état, sans discord.js),
+                     words/ (paire de mots avec Claude, @anthropic-ai/sdk), ui/ (messages),
+                     testing/ (faux Discord pour les tests). Parties en mémoire, perdues au redémarrage
+docs/                doc du jeu imposteur : fonctionnel.md (règles §F), architecture.md, decisions.md (ADR)
+                     taches/ (lots, critères d'acceptation, statuts), revues/ (rapports du circuit /tache)
+.claude/taches.json  chemins de la doc et commande QA pour les skills /tache, /tache-light, /tache-repartiteur
 docker/vosk/         image du serveur Vosk (alphacep/kaldi-vosk-server + vosk-model-small-fr-0.22)
 scripts/             new-bot.ts, docker-build.ts
 Dockerfile           image commune paramétrée par --build-arg BOT=<nom>
@@ -99,11 +108,16 @@ Dockerfile           image commune paramétrée par --build-arg BOT=<nom>
 
 ## Tests
 
-Pas de framework de test. Les vérifications ont été faites par scripts `node --input-type=module -e` avec des objets factices (fausses interactions, faux messages, fausse connexion vocale qui compte les paquets audio) et des fichiers temporaires dans le scratchpad. Un framework (vitest ou `node:test`) reste à mettre en place.
+- `node:test` (ADR-004), fichiers `*.test.ts` à côté du code, sans réseau : Discord et Claude sont factices.
+  Seul `apps/imposteur` en a (faux Discord : `src/testing/fake-discord.ts`). Pour un autre package, ajouter le script `"test": "node --test"`.
+- `core`, `commands` et `soundbox` n'ont pas de tests : ils ont été vérifiés par scripts `node --input-type=module -e` avec des objets factices (fausses interactions, faux messages, fausse connexion vocale qui compte les paquets audio) et des fichiers temporaires dans le scratchpad.
 
-## État actuel (2026-11-29)
+## État actuel (2026-12-31)
 
-- Tout est vérifié (types, lint, tests factices, image Docker construite et lancée).
+- **`imposteur`** : lot L01 codé (`docs/taches/L01-imposteur.md`, qui fait foi pour les statuts). `pnpm qa` passe, image Docker
+  construite sans FFmpeg (sans variables, le conteneur s'arrête en nommant celles qui manquent). **Pas encore lancé avec
+  un vrai token**, ni testé avec une vraie clé Anthropic. Développé sur la branche `imposteur`. **Pas encore en prod.**
+- Autres bots : tout est vérifié (types, lint, tests factices, image Docker construite et lancée).
 - Dépôt git sur GitHub (`git@github.com:Zedcodefr/ZedBot.git`, branche `main`). Commits signés `zdavousse <zdavousse@gmail.com>`,
   **sans ligne `Co-Authored-By: Claude`** (l'historique a été réécrit pour la retirer).
 - `soundbox` : **testé avec un vrai token** sur un serveur de test (config en MP, import, /random en vocal,
@@ -132,7 +146,7 @@ Pas de framework de test. Les vérifications ont été faites par scripts `node 
 - Rôle « upload » configurable dans `/config` (aujourd'hui : permission Discord AttachFiles).
 - Option URL pour `/play` (attention au SSRF : aujourd'hui, pièce jointe uniquement).
 - Une commande locale d'exemple dans `apps/example-bot` (toutes ses commandes viennent de `@zedboard/commands`).
-- Framework de tests.
+- Tests `node:test` pour `core`, `commands` et `soundbox`.
 - `/listen` : grammaire Vosk restreinte aux déclencheurs (`phrase_list`, meilleure détection mais faux positifs),
   autocomplétion du n° de son dans `/trigger add`.
 - `soundbox` : supprimer le son quand son message d'origine est supprimé (MessageDelete + Partials.Message),

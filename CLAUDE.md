@@ -112,11 +112,14 @@ Dockerfile           image commune paramétrée par --build-arg BOT=<nom>
   Seul `apps/imposteur` en a (faux Discord : `src/testing/fake-discord.ts`). Pour un autre package, ajouter le script `"test": "node --test"`.
 - `core`, `commands` et `soundbox` n'ont pas de tests : ils ont été vérifiés par scripts `node --input-type=module -e` avec des objets factices (fausses interactions, faux messages, fausse connexion vocale qui compte les paquets audio) et des fichiers temporaires dans le scratchpad.
 
-## État actuel (2026-12-31)
+## État actuel (2027-01-01)
 
-- **`imposteur`** : lot L01 codé (`docs/taches/L01-imposteur.md`, qui fait foi pour les statuts). `pnpm qa` passe, image Docker
-  construite sans FFmpeg (sans variables, le conteneur s'arrête en nommant celles qui manquent). **Pas encore lancé avec
-  un vrai token**, ni testé avec une vraie clé Anthropic. Développé sur la branche `imposteur`. **Pas encore en prod.**
+- **`imposteur`** : lot L01 codé (`docs/taches/L01-imposteur.md`, qui fait foi pour les statuts), sur la branche `imposteur`
+  (pas encore fusionnée dans `main`). **En prod depuis le 2026-12-31** (conteneur `imposteur`, volume `imposteur-data`),
+  commandes déployées sur un seul serveur Discord (`DISCORD_GUILD_ID`). Génération des mots testée avec la vraie API Claude.
+  Partie complète en vrai sur Discord : pas encore confirmée. Lancement, depuis `~/ZedBot` sur le serveur :
+  `docker run -d --name imposteur --restart unless-stopped --env-file apps/imposteur/.env -e DATA_DIR=/data -v imposteur-data:/data zedboard/imposteur`.
+  Prompts des mots : ne pas y citer de personnages en exemple, le modèle les recopie même hors du thème.
 - Autres bots : tout est vérifié (types, lint, tests factices, image Docker construite et lancée).
 - Dépôt git sur GitHub (`git@github.com:Zedcodefr/ZedBot.git`, branche `main`). Commits signés `zdavousse <zdavousse@gmail.com>`,
   **sans ligne `Co-Authored-By: Claude`** (l'historique a été réécrit pour la retirer).

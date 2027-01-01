@@ -25,7 +25,7 @@ function message(text: string, stopReason = 'end_turn'): Reply {
     });
 }
 
-const pair = (mot1: string, mot2: string) => message(JSON.stringify({ mot1, mot2 }));
+const word = (mot: string) => message(JSON.stringify({ mot }));
 
 /** Vrai client du SDK sur un réseau factice : chaque appel consomme une réponse, la dernière se répète. */
 function setup(...replies: Reply[]) {
@@ -62,54 +62,53 @@ async function assertFails(
 }
 
 test('renvoie les deux mots, sans espaces autour', async () => {
-  const { generate, requests, logs } = setup(pair(' plage ', 'piscine'));
+  const { generate, requests, logs } = setup(word(' plage '), word(' piscine '));
   assert.deepEqual(await generate('vacances', []), ['plage', 'piscine']);
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
   assert.deepEqual(logs, []);
 });
 
-test('envoie le bon modèle, sans paramètre refusé, et le thème hors du prompt système', async () => {
-  const { generate, requests } = setup(pair('plage', 'piscine'));
+test('deux appels au bon modèle, sans paramètre refusé, et les données hors du prompt système', async () => {
+  const { generate, requests } = setup(word('premier-témoin'), word('piscine'));
   await generate('thème-témoin', ['mot-témoin']);
 
-  const body = requests[0];
-  assert.ok(body);
-  assert.equal(body.model, 'claude-haiku-5-5');
-  assert.equal((body.output_config as { effort: string }).effort, 'low');
-  for (const name of ['temperature', 'top_p', 'top_k', 'fallbacks', 'thinking']) {
-    assert.ok(!(name in body), name);
-  }
-  assert.doesNotMatch(JSON.stringify(body.system), /témoin/);
-  const [userMessage, ...others] = body.messages as { role: string; content: string }[];
-  assert.equal(others.length, 0);
-  assert.equal(userMessage?.role, 'user');
-  assert.deepEqual(JSON.parse(userMessage.content), {
-    theme: 'thème-témoin',
-    motsAEviter: ['mot-témoin'],
+  const inputs = requests.map((body) => {
+    assert.equal(body.model, 'claude-haiku-5-5');
+    assert.equal((body.output_config as { effort: string }).effort, 'low');
+    for (const name of ['temperature', 'top_p', 'top_k', 'fallbacks', 'thinking']) {
+      assert.ok(!(name in body), name);
+    }
+    assert.doesNotMatch(JSON.stringify(body.system), /témoin/);
+    const [userMessage, ...others] = body.messages as { role: string; content: string }[];
+    assert.equal(others.length, 0);
+    assert.equal(userMessage?.role, 'user');
+    return JSON.parse(userMessage.content);
   });
+  // Le second appel reçoit le premier mot, pour s'en rapprocher
+  assert.deepEqual(inputs, [
+    { theme: 'thème-témoin', motsAEviter: ['mot-témoin'] },
+    { theme: 'thème-témoin', mot: 'premier-témoin', motsAEviter: ['mot-témoin'] },
+  ]);
+  assert.notEqual(requests[0]?.system, requests[1]?.system);
 });
 
 test('refus du modèle', async () => {
   const context = setup(message('', 'refusal'));
   await assertFails(context, /refusé/, /refus/);
   assert.equal(context.requests.length, 1);
+
+  const second = setup(word('plage'), message('', 'refusal'));
+  await assertFails(second, /refusé/, /refus/);
+  assert.equal(second.requests.length, 2);
 });
 
 test('réponse coupée au milieu du JSON', async () => {
-  await assertFails(
-    setup(message('{"mot1":"plage","mot2":"pisc', 'max_tokens')),
-    /inutilisable/,
-    /AnthropicError/,
-  );
+  await assertFails(setup(message('{"mot":"pla', 'max_tokens')), /inutilisable/, /AnthropicError/);
 });
 
 test('réponse coupée pendant la réflexion, ou après un JSON complet', async () => {
   await assertFails(setup(message('', 'max_tokens')), /inutilisable/, /max_tokens/);
-  await assertFails(
-    setup(message('{"mot1":"plage","mot2":"piscine"}', 'max_tokens')),
-    /inutilisable/,
-    /max_tokens/,
-  );
+  await assertFails(setup(message('{"mot":"plage"}', 'max_tokens')), /inutilisable/, /max_tokens/);
 });
 
 test('erreur réseau : une seule relance du SDK', async () => {
@@ -147,26 +146,30 @@ test("l'attente totale est bornée, même si l'API demande d'attendre longtemps"
   assert.ok(Number(timeout.mock.calls[0]?.arguments[0]) < 60_000);
 });
 
-test('redemande une fois une paire invalide', async () => {
-  const { generate, requests } = setup(pair('plage', 'plage'), pair('plage', 'piscine'));
+test('redemande une fois un mot invalide, sans redemander le premier', async () => {
+  const { generate, requests } = setup(word(' '), word('plage'), word('plage'), word('piscine'));
   assert.deepEqual(await generate('vacances', []), ['plage', 'piscine']);
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 4);
 });
 
-test('échoue après deux paires invalides', async () => {
-  const context = setup(pair('plage', ' '), pair('plage', 'p'.repeat(51)), pair('a', 'b'));
-  await assertFails(context, /mots valables/, /invalide \(demande 2\/2\)/);
-  assert.equal(context.requests.length, 2);
+test('échoue après deux réponses invalides pour le même mot', async () => {
+  const first = setup(word(' '), word('p'.repeat(51)), word('a'));
+  await assertFails(first, /mots valables/, /Mot 1 invalide \(demande 2\/2\)/);
+  assert.equal(first.requests.length, 2);
+
+  const second = setup(word('plage'), word('plage'), word('p'.repeat(51)), word('a'));
+  await assertFails(second, /mots valables/, /Mot 2 invalide \(demande 2\/2\)/);
+  assert.equal(second.requests.length, 3);
 });
 
 test('« Été » et « ete » comptent comme identiques', async () => {
-  const { generate, requests } = setup(pair('Été', 'ete'), pair('été', 'hiver'));
-  assert.deepEqual(await generate('saisons', []), ['été', 'hiver']);
-  assert.equal(requests.length, 2);
+  const { generate, requests } = setup(word('Été'), word('ete'), word('hiver'));
+  assert.deepEqual(await generate('saisons', []), ['Été', 'hiver']);
+  assert.equal(requests.length, 3);
 });
 
 test('accepte un mot de 50 caractères', async () => {
   const long = 'p'.repeat(50);
-  const { generate } = setup(pair('plage', long));
+  const { generate } = setup(word('plage'), word(long));
   assert.deepEqual(await generate('vacances', []), ['plage', long]);
 });

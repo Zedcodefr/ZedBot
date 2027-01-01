@@ -27,7 +27,7 @@ Les règles marquées *(défaut)* n'ont pas été demandées explicitement : ce 
 ## F3 — Mots
 
 - **F3.1** Au lancement, un thème est tiré au hasard dans la liste, puis l'IA choisit un mot de ce thème
-  et cherche ensuite le mot le plus proche de celui-ci.
+  et cherche ensuite un mot proche de celui-ci, mais que des indices précis permettent de distinguer.
 - **F3.2** Les deux mots sont différents (sans tenir compte de la casse ni des accents), proches, en français, et désignent
   chacun une chose, une personne, une personnalité ou un groupe que l'on peut décrire en un mot.
 - **F3.3** *(défaut)* Les mots récemment joués sur le serveur sont évités (50 dernières paires, en mémoire).

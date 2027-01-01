@@ -25,7 +25,7 @@ function message(text: string, stopReason = 'end_turn'): Reply {
     });
 }
 
-const word = (mot: string) => message(JSON.stringify({ mot }));
+const word = (mot: string) => message(JSON.stringify({ traits: ['trait'], mot }));
 
 /** Vrai client du SDK sur un réseau factice : chaque appel consomme une réponse, la dernière se répète. */
 function setup(...replies: Reply[]) {

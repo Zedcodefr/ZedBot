@@ -452,7 +452,7 @@ docker run -d --name soundbox --restart unless-stopped --network zedboard \
 
 1. **Créer** : `/imposteur themes:films, métiers, plats` poste le message de la partie dans le salon. De 1 à 10 thèmes libres, séparés par des virgules, 50 caractères au plus chacun. La personne qui lance la commande est l'hôte, inscrite d'office. Une seule partie à la fois par salon.
 2. **S'inscrire** : boutons **Rejoindre** et **Quitter**, de 3 à 20 joueurs. Seul l'hôte peut **Lancer** ou **Annuler**. Sans lancement, la partie expire au bout de 15 minutes.
-3. **Recevoir son mot** : au lancement, le bot tire un thème au hasard, demande à Claude un mot de ce thème, puis le mot le plus proche de celui-ci, et envoie son mot à chaque joueur en message privé. Le bouton **Voir mon mot** le réaffiche, visible par le joueur seul : il sert aussi de secours si les messages privés sont bloqués. Si la génération échoue, les inscriptions rouvrent et l'hôte peut relancer.
+3. **Recevoir son mot** : au lancement, le bot tire un thème au hasard, demande à Claude un mot de ce thème, puis un mot proche de celui-ci, et envoie son mot à chaque joueur en message privé. Le bouton **Voir mon mot** le réaffiche, visible par le joueur seul : il sert aussi de secours si les messages privés sont bloqués. Si la génération échoue, les inscriptions rouvrent et l'hôte peut relancer.
 4. **Jouer** : le message affiche le thème et l'ordre de passage. Faites 2 tours, un seul mot indice chacun, puis votez à l'oral.
 5. **Révéler** : dès qu'un joueur de la partie clique sur la réaction 👁️, le bot affiche l'imposteur et les deux mots. Une 👁️ posée avant le lancement ne compte pas : il faut la retirer, puis la remettre. Sans réaction, la révélation est automatique au bout de 2 heures.
 

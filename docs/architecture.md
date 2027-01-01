@@ -29,7 +29,7 @@ Dépendances : `commands` et `events` → `controller` → `game`, `words`, `ui`
 
 ## 3. Génération des mots
 
-- Deux appels successifs : un mot du thème, puis le mot le plus proche de celui-ci. Un mot invalide est redemandé une fois, sans refaire l'autre.
+- Deux appels successifs : un mot du thème, puis un mot proche de celui-ci. Le second appel liste d'abord les traits du premier mot (`traits`, non utilisé par le bot) : un personnage est rapproché par ce qu'il est, pas par son rôle dans l'œuvre. Un mot invalide est redemandé une fois, sans refaire l'autre.
 - SDK officiel `@anthropic-ai/sdk`, `messages.parse` avec un schéma zod (`zodOutputFormat`). Client injectable.
 - Lire `stop_reason` avant `parsed_output` ; tout autre résultat que `end_turn` est un échec.
 - Les thèmes viennent des joueurs : ils sont transmis comme données dans le message utilisateur, jamais dans le prompt système.
